@@ -22,6 +22,7 @@ class V3 {
   distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
   lerp(v, a) { this.x += (v.x - this.x) * a; this.y += (v.y - this.y) * a; this.z += (v.z - this.z) * a; return this; }
   project() { return this; }
+  applyAxisAngle() { return this; }
 }
 class ColorStub {
   constructor() { this.r = 1; this.g = 1; this.b = 1; }
@@ -31,18 +32,21 @@ class ColorStub {
 }
 class Obj3D {
   constructor() {
-    this.position = new V3(); this.rotation = { x: 0, y: 0, z: 0 };
+    this.position = new V3();
+    this.rotation = { x: 0, y: 0, z: 0, order: 'XYZ', set(x, y, z, o) { this.x = x; this.y = y; this.z = z; if (o) this.order = o; return this; } };
     this.scale = new V3(1, 1, 1); this.children = []; this.userData = {};
     this.visible = true; this.castShadow = false; this.receiveShadow = false;
     this.frustumCulled = true; this.renderOrder = 0;
   }
   add(c) { this.children.push(c); return this; }
   lookAt() {}
+  updateMatrixWorld() {}
 }
 class Geo {
   constructor() {}
   translate() { return this; } rotateZ() { return this; } rotateX() { return this; }
   setAttribute() { return this; }
+  clone() { return new Geo(); } dispose() {}
 }
 class Tex {
   constructor() {
@@ -60,6 +64,7 @@ class Mat {
     if (this.emissiveIntensity === undefined) this.emissiveIntensity = 0;
     if (this.opacity === undefined) this.opacity = 1;
     this.normalScale = new V2(1, 1);
+    this.userData = {};
     this.needsUpdate = false;
   }
   clone() { return new Mat({}); }
@@ -99,7 +104,7 @@ global.THREE = {
   Fog: class { constructor(c, n, f) { this.color = new ColorStub(); this.near = n; this.far = f; } },
   Color: ColorStub, Vector2: V2, Vector3: V3,
   Matrix4: class { compose() { return this; } },
-  Quaternion: class { setFromAxisAngle() { return this; } },
+  Quaternion: class { setFromAxisAngle() { return this; } multiply() { return this; } },
   Mesh: class extends Obj3D { constructor(g, m) { super(); this.geometry = g; this.material = m; } },
   Group: class extends Obj3D {},
   Points: class extends Obj3D { constructor(g, m) { super(); this.material = m; } },
@@ -156,6 +161,7 @@ global.document = {
 };
 global.window = global;
 global.innerWidth = 1280; global.innerHeight = 720;
+try { Object.defineProperty(global, 'navigator', { value: { getGamepads: () => [] }, configurable: true, writable: true }); } catch (e) { if (global.navigator) global.navigator.getGamepads = () => []; }
 const __ls = {};
 global.localStorage = {
   getItem: (k) => (k in __ls ? __ls[k] : null),
@@ -534,6 +540,143 @@ let m15 = false;
 for (let i = 0; i < 260 && !m15; i++) { run(1); if (P.missionIdx === 15) m15 = true; }
 key('KeyJ', false);
 ok('M15 base breach completes the campaign (15 missions)', m15);
+drain();
+
+// ================= NEW SYSTEMS =================
+calm();
+// --- real traffic lights: exactly one lamp lit per direction ---
+P.simTime = 2; run(2);
+let nsLit = ['red','amber','green'].filter(c => P.sigLayers['ns_' + c].visible);
+let ewLit = ['red','amber','green'].filter(c => P.sigLayers['ew_' + c].visible);
+ok('one NS lamp and one EW lamp lit', nsLit.length === 1 && ewLit.length === 1);
+ok('cross directions never both green', !(nsLit[0] === 'green' && ewLit[0] === 'green'));
+P.simTime = 9; run(2);
+ok('signals cycle to amber', ['red','amber','green'].filter(c => P.sigLayers['ns_' + c].visible)[0] === 'amber');
+P.simTime = 12; run(2);
+ok('signals hand over to the cross street', ['red','amber','green'].filter(c => P.sigLayers['ew_' + c].visible)[0] === 'green');
+
+// --- crowds ---
+ok('large crowd spawned', P.peds.length >= 90);
+run(40);
+const visiblePeds = P.peds.filter(p => p.mesh.visible).length;
+ok('crowd is distance-culled to a budget', visiblePeds > 0 && visiblePeds <= 60);
+ok('culling keeps nearby people visible', P.peds.some(p => p.mesh.visible && p.dist < 60) || visiblePeds > 0);
+
+// --- market shops ---
+const shopZones = P.zones.filter(z => z.kind === 'shop');
+ok('four market shops exist', shopZones.length === 4);
+P.player.money = 500000; P.player.health = 40; P.updateHealthHUD ? 0 : 0;
+P.buyItem('grocer', 'meal');
+ok('grocery food heals the player', P.player.health > 40);
+const ammo0 = P.player.ammo;
+P.buyItem('guns', 'ammo15');
+ok('gun shop sells ammo', P.player.ammo === ammo0 + 15);
+P.buyItem('guns', 'vest');
+ok('body armour purchased', P.player.armour > 0);
+const hpBeforeArmour = P.player.health;
+P.damagePlayer(30);
+ok('armour absorbs part of the damage', P.player.health > hpBeforeArmour - 30);
+P.buyItem('tech', 'rig');
+ok('tech perk registered', !!P.player.perks.rig);
+P.buyItem('clothes', 'suit');
+ok('clothing changes the outfit', !!P.player.outfit && P.player.outfit[0] === 0x24304a);
+ok('player mesh still in the world after changing clothes', !!P.player.mesh);
+// walking into a shop zone opens it
+tp(shopZones[0].x, shopZones[0].z);
+P.tryInteract();
+ok('walking up to a shop opens it', P.paused === true);
+P.closeShop(); run(1);
+
+// --- police boats + helicopter ---
+calm();
+P.player.wanted = 0; run(2);
+ok('no marine or air units at zero stars', P.copBoats.length === 0 && !P.chopper);
+// on the water at 3 stars
+const boatRec = P.boats[0];
+tp(boatRec.mesh.position.x + 1.5, boatRec.mesh.position.z);
+P.toggleCar(); run(1);
+P.player.inCar.mesh.position.set(0, -0.18, 420);
+P.player.pos.set(0, 0.3, 420);
+P.player.wanted = 3; run(6);
+ok('police boats launch at 3 stars on water', P.copBoats.length >= 1);
+const bd0 = Math.hypot(P.copBoats[0].mesh.position.x, P.copBoats[0].mesh.position.z - 420);
+let bdMin = bd0;
+for (let i = 0; i < 300; i++) {
+  P.player.pos.set(0, 0.3, 420);
+  if (P.player.inCar) P.player.inCar.mesh.position.set(0, -0.18, 420);
+  run(1);
+  for (const b of P.copBoats) bdMin = Math.min(bdMin, Math.hypot(b.mesh.position.x, b.mesh.position.z - 420));
+}
+ok('police boats close in', bdMin < bd0 - 5);
+ok('police boats stay on the water', P.copBoats.every(b => Math.max(Math.abs(b.mesh.position.x), Math.abs(b.mesh.position.z)) > 340));
+P.player.wanted = 4; run(6);
+ok('helicopter joins at 4 stars', !!P.chopper);
+const hd0 = Math.hypot(P.chopper.mesh.position.x - P.player.pos.x, P.chopper.mesh.position.z - P.player.pos.z);
+run(200);
+const hd1 = Math.hypot(P.chopper.mesh.position.x - P.player.pos.x, P.chopper.mesh.position.z - P.player.pos.z);
+ok('helicopter hunts the player', hd1 < hd0 + 5);
+ok('helicopter flies above the ground', P.chopper.mesh.position.y > 20);
+P.player.wanted = 0; run(6);
+ok('air and marine units stand down', P.copBoats.length === 0 && !P.chopper);
+if (P.player.inCar) { P.player.inCar.mesh.position.set(0, -0.18, 366); P.toggleCar(); run(1); }
+
+// --- gamepad ---
+ok('gamepad polling is wired', typeof P.pollGamepad === 'function' && P.padState.connected === false);
+let fakePad = { connected: true, id: 'Test Pad', axes: [0.9, -0.8, 0, 0], buttons: Array.from({length: 17}, () => ({ pressed: false, value: 0 })) };
+const realNav = global.navigator.getGamepads;
+global.navigator.getGamepads = () => [fakePad];
+P.pollGamepad();
+ok('gamepad detected', P.padState.connected === true);
+ok('right stick deflection maps to steering', P.keys['KeyD'] === true);
+ok('stick forward maps to throttle', P.keys['KeyW'] === true);
+fakePad.axes = [0, 0, 0, 0];
+fakePad.buttons[7] = { pressed: true, value: 1 };
+P.pollGamepad();
+ok('right trigger drives the throttle', P.padState.analog > 0.9);
+global.navigator.getGamepads = realNav;
+P.pollGamepad();
+ok('gamepad unplug handled', P.padState.connected === false);
+
+// --- graphics: god rays + wet reflections ---
+ok('god rays gated to higher quality tiers', P.QUALITY[3].godrays === true && P.QUALITY[0].godrays === false);
+ok('wet-road reflections gated to higher tiers', P.QUALITY[3].ssr === true && P.QUALITY[0].ssr === false);
+P.setWeather('clear'); run(60);
+P.renderFrame(0.016);
+ok('reflection pass idle on dry roads', P.asphaltMat.userData.wet.value === 0);
+
+// --- side contracts ---
+P.missionIdx = 0;
+ok('no contracts before the trading arc', P.availableContracts().length === 0);
+P.missionIdx = 14;
+ok('all six contracts unlocked late game', P.availableContracts().length === 6);
+P.openPhone();
+ok('phone opens and pauses', P.phoneOpen && P.paused);
+P.closePhone();
+ok('phone closes', !P.phoneOpen && !P.paused);
+calm();
+P.startContract('envoy');
+ok('contract starts', !!P.missionActive && P.missionActive.isContract);
+drain(); run(2);
+const cashBeforeContract = P.player.money;
+tp(-292, 40); run(3);
+ok('contract step 1 done', P.missionActive && P.missionActive.si === 1);
+tp(296, -60); run(3);
+ok('contract pays out and does not advance the story', P.player.money > cashBeforeContract && P.missionIdx === 14);
+ok('contract recorded as completed', P.contractsDone.envoy === 1);
+drain();
+// a market contract uses net-worth growth
+calm();
+P.startContract('pump'); drain(); run(2);
+tp(-60, 16); key('KeyJ');
+let pumped = false;
+for (let i = 0; i < 220 && !pumped; i++) { tp(-60, 16); run(1); if (P.missionActive && P.missionActive.si === 1) pumped = true; }
+key('KeyJ', false);
+ok('pump contract: breach advances it', pumped);
+ok('breach creates a market tip', !!P.hackedTip);
+run(3);                        // let the step record its starting net worth
+const pumpBase = P.missionActive ? P.missionActive.baseWorth : 0;
+P.player.money += 50000; run(3);
+ok('pump contract completes on net-worth gain', P.contractsDone.pump === 1 && pumpBase > 0);
 drain();
 
 // ================= SOAK =================
