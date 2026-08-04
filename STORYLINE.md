@@ -14,7 +14,21 @@ This is a living document. It describes the full story, how the game is played, 
 
 ## Setting — Palm City
 
-A stylized island city ringed by beach and open sea, rendered in a clean low-poly 3D style with a full day/night cycle and live weather (clear, overcast, rain, and thunderstorms with lightning).
+An island city ringed by beach and open sea, rendered with a physically-based, filmic graphics pipeline — a full day/night cycle with a real moving sun, and live weather (clear, overcast, rain, and thunderstorms with lightning).
+
+### Graphics
+
+The renderer runs a modern PBR pipeline: **ACES filmic tone mapping** with sRGB output, so light behaves and rolls off like a camera rather than flat paint.
+
+- **Atmospheric sky** — a custom shader dome with a true sun disc, glow and horizon haze, driven by time of day. The sun physically **tracks across the sky**, so shadows swing from long-east at dawn to short at noon to long-west at dusk.
+- **Real reflections** — the sky is captured into an environment map, so car paint, glass, marble and water reflect the actual sky and time of day.
+- **PBR materials** — every surface has roughness and metalness: metallic car paint, sharp glass, rough concrete, matte cloth and skin.
+- **Procedural surface detail** — asphalt, sand, grass and pavement are generated at load with albedo *and* normal maps, so surfaces catch light with real texture instead of reading as flat colour.
+- **Ocean shader** — animated multi-layer waves, fresnel sky mixing, and sun glitter across the water. Storms visibly roughen the sea.
+- **Wet-weather response** — rain darkens the roads and drops their roughness, so wet asphalt turns genuinely reflective.
+- **Cinematic post-processing** — bloom on highlights, vignette, subtle chromatic aberration and film grain, all stronger at night and in storms.
+- **Detail** — zebra crossings at every intersection, rooftop AC units, aircraft-warning beacons on towers, and window lights that glow after dark.
+- **Quality tiers** — LOW / MEDIUM / HIGH / ULTRA, cycled live with **K** and remembered between sessions. An adaptive guard automatically steps quality down if the framerate drops, so it stays smooth on modest hardware.
 
 Districts and landmarks:
 
@@ -60,7 +74,7 @@ Third-person open world. Everything is one browser file; progress **autosaves** 
 
 ### Controls
 
-`WASD` move/drive · `Shift` sprint · `Space` handbrake/climb · `E` enter/exit vehicle · `F` punch · `G` shoot · `H` horn · `C` self-drive · `M` radio · `Tab` map · `T` trade · `J` hack · `B` buy/refuel · `P`/`Esc` pause · `Enter` talk/advance · `R` respawn · `V` shadows.
+`WASD` move/drive · `Shift` sprint · `Space` handbrake/climb · `E` enter/exit vehicle · `F` punch · `G` shoot · `H` horn · `C` self-drive · `M` radio · `Tab` map · `T` trade · `J` hack · `B` buy/refuel · `K` graphics quality · `P`/`Esc` pause · `Enter` talk/advance · `R` respawn · `V` shadows.
 
 ---
 
@@ -109,11 +123,22 @@ There is no "game over" ending — the finish is an ascension. The city stays op
 
 ---
 
+## Testing
+
+The game ships with a headless test harness: `test/harness.js`. It stubs THREE.js and the DOM so the whole game can be simulated frame-by-frame in Node — the full 15-mission campaign, driving, flight, boats, combat, trading, hacking, property, weather and the graphics pipeline.
+
+```
+node test/harness.js
+```
+
+107 assertions, expected to print `ALL 107 TESTS PASSED`.
+
 ## Roadmap (to update as we build)
 
 - Police boats and a police helicopter at high wanted levels.
 - Gamepad support.
+- Screen-space reflections and volumetric light shafts.
 - More Act-2 side content: market-manipulation contracts, base heist variants, political-favor missions.
 - Deploy to a public URL so others can play.
 
-*Document version: build with 15 missions, finance + hacking, landmarks, property, satellite map, cinematic intro, and full save/load. Update this file as features land.*
+*Document version: 15 missions, finance + hacking, landmarks, property, satellite map, cinematic intro, full save/load, and the PBR/filmic graphics pipeline. Update this file as features land.*
