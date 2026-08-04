@@ -28,7 +28,10 @@ The renderer runs a modern PBR pipeline: **ACES filmic tone mapping** with sRGB 
 - **Wet-weather response** — rain darkens the roads and drops their roughness, so wet asphalt turns genuinely reflective.
 - **Cinematic post-processing** — bloom on highlights, vignette, subtle chromatic aberration and film grain, all stronger at night and in storms.
 - **Detail** — zebra crossings at every intersection, rooftop AC units, aircraft-warning beacons on towers, and window lights that glow after dark.
+- **Moonlit nights** — the day cycle runs about five minutes, so night comes around often. Night is lit by real moonlight (a cool key light from the moon side plus lifted exposure), so dark hours stay readable and atmospheric rather than pitch black.
 - **Quality tiers** — LOW / MEDIUM / HIGH / ULTRA, cycled live with **K** and remembered between sessions. An adaptive guard automatically steps quality down if the framerate drops, so it stays smooth on modest hardware.
+- **Brightness control** — `[` and `]` adjust exposure to suit your monitor, and the setting is remembered.
+- **Black-screen self-heal** — if the renderer ever comes back blank on unusual hardware, the game detects it and steps the pipeline down (post-processing → reflections → colour pipeline) until a picture appears, telling you what it changed.
 
 Districts and landmarks:
 
@@ -74,7 +77,7 @@ Third-person open world. Everything is one browser file; progress **autosaves** 
 
 ### Controls
 
-`WASD` move/drive · `Shift` sprint · `Space` handbrake/climb · `E` enter/exit vehicle · `F` punch · `G` shoot · `H` horn · `C` self-drive · `M` radio · `Tab` map · `T` trade · `J` hack · `B` buy/refuel · `K` graphics quality · `P`/`Esc` pause · `Enter` talk/advance · `R` respawn · `V` shadows.
+`WASD` move/drive · `Shift` sprint · `Space` handbrake/climb · `E` enter/exit vehicle · `F` punch · `G` shoot · `H` horn · `C` self-drive · `M` radio · `Tab` map · `T` trade · `J` hack · `B` buy/refuel · `K` graphics quality · `[` `]` brightness · `P`/`Esc` pause · `Enter` talk/advance · `R` respawn · `V` shadows.
 
 ---
 
@@ -131,7 +134,7 @@ The game ships with a headless test harness: `test/harness.js`. It stubs THREE.j
 node test/harness.js
 ```
 
-107 assertions, expected to print `ALL 107 TESTS PASSED`.
+113 assertions, expected to print `ALL 113 TESTS PASSED`.
 
 ## Roadmap (to update as we build)
 

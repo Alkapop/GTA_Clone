@@ -77,6 +77,7 @@ global.THREE = {
     }
     setPixelRatio() {} setSize() {} render() {} setRenderTarget() {}
     getDrawingBufferSize(v) { v.set(1280, 720); return v; }
+    getContext() { return { readPixels: (x, y, w, h, f, t, buf) => { buf[0] = 120; buf[1] = 140; buf[2] = 170; buf[3] = 255; } }; }
   },
   Scene: class extends Obj3D {
     remove(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); }
@@ -117,7 +118,7 @@ global.THREE = {
     dispose() {}
   },
   RepeatWrapping: 1000, PCFSoftShadowMap: 2, DoubleSide: 2, BackSide: 1,
-  sRGBEncoding: 3001, LinearEncoding: 3000, ACESFilmicToneMapping: 4,
+  sRGBEncoding: 3001, LinearEncoding: 3000, ACESFilmicToneMapping: 4, NoToneMapping: 0,
   LinearFilter: 1006, RGBAFormat: 1023, UnsignedByteType: 1009,
   Clock: class { getDelta() { return 1 / 60; } }
 };
@@ -220,7 +221,9 @@ ok('ocean waves animate', P.waterMat.uniforms.uTime.value > wt0);
 P.dayT = 0.02; run(3);
 const expNight = P.renderer.toneMappingExposure;
 P.dayT = 0.5; run(3);
-ok('exposure adapts day vs night', P.renderer.toneMappingExposure > expNight);
+const expDay = P.renderer.toneMappingExposure;
+// ACES needs MORE exposure in the dark, not less — night is lifted so it stays readable
+ok('exposure adapts to time of day', expNight > expDay && expNight <= 1.4 && expDay >= 1.0);
 ok('procedural albedo + normal maps generated', !!(P.TEX_ASPHALT && P.TEX_ASPHALT.map && P.TEX_ASPHALT.normalMap));
 const probe = P.surfaceMaps(32, (x, y, s) => [x / s, y / s, 0.5, (x ^ y) / s], 2);
 ok('surface generator returns both maps', !!(probe.map && probe.normalMap));
@@ -239,6 +242,21 @@ ok('adaptive guard drops quality when slow', guarded);
 P.applyQuality(2, true);
 run(5);
 ok('game still runs after graphics changes', P.started);
+// night must stay lit (regression: night used to render essentially black)
+P.dayT = 0.90; run(4);
+const nightSun = P.sun.intensity, nightHemi = P.hemi.intensity, nightExp = P.renderer.toneMappingExposure;
+P.dayT = 0.50; run(4);
+ok('night keeps a moonlight floor', nightSun > 0.35 && nightHemi > 0.6);
+ok('night exposure is lifted, not crushed', nightExp >= 1.15);
+ok('day is brighter than night', P.sun.intensity > nightSun);
+// light rig always has a valid direction, even before gameplay
+ok('sun light has a real direction', Math.abs(P.sun.position.x) + Math.abs(P.sun.position.y) + Math.abs(P.sun.position.z) > 1);
+// brightness control
+const eb0 = P.exposureBias;
+key('BracketRight'); key('BracketRight');
+ok('brightness keys adjust exposure', P.exposureBias > eb0);
+P.exposureBias = eb0;
+ok('black-screen guard present and idle on a lit frame', P.healStage === 0);
 
 // ================= WORLD / CHARACTERS =================
 ok('pedestrians have genders', P.peds.every((p) => p.mesh.userData.gender === 'm' || p.mesh.userData.gender === 'f'));

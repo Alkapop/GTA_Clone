@@ -309,6 +309,8 @@ const QUALITY = [
   { pr: 2.0, shadow: 4096, shadowSpan: 80, bloom: true,  bloomScale: 0.6, env: true,  aa: true }
 ];
 let qLevel = 2;
+let exposureBias = 1;
+try { const eb = parseFloat(localStorage.getItem('palmcity_exp')); if (eb > 0.3 && eb < 3) exposureBias = eb; } catch (e) {}
 try { const q = localStorage.getItem('palmcity_q'); if (q !== null) qLevel = clamp(parseInt(q, 10) || 0, 0, 3); } catch (e) {}
 let Q = QUALITY[qLevel];
 
@@ -409,6 +411,11 @@ skyDome.frustumCulled = false;
 skyDome.renderOrder = -1000;
 scene.add(skyDome);
 const sunDir = new THREE.Vector3(0.4, 0.7, 0.35);
+const lightDir = new THREE.Vector3(0.4, 0.7, 0.35);
+function placeSun(cx, cz) {
+  sun.position.set(cx + lightDir.x * 190, Math.max(0.18, lightDir.y) * 210, cz + lightDir.z * 190);
+  sun.target.position.set(cx, 0, cz);
+}
 const _zen = new THREE.Color(), _hor = new THREE.Color(), _gnd = new THREE.Color();
 const ZEN_BLUE = new THREE.Color(0x14448f);
 
@@ -510,15 +517,22 @@ function updateDayNight(dt) {
   const sy = Math.sin(ang);
   sunDir.set(Math.cos(ang) * 0.78, sy, 0.34).normalize();
   nightF = clamp(0.5 - sy * 1.6, 0, 1);
-  // tuned for ACES filmic tone mapping — a flat-lit scene reads far too dark through the curve
+  // tuned for ACES filmic tone mapping, with a real moonlit night floor so dark hours stay playable
   const sunUp = clamp(sy, 0, 1);
-  sun.intensity = sunUp * 2.55 + 0.06;
-  // warm and low at sunrise/sunset, near-white at noon
-  sun.color.setHSL(0.075 + 0.02 * (1 - sunUp), 0.62 - sunUp * 0.34, clamp(0.52 + sy * 0.34, 0.46, 0.92));
-  hemi.intensity = 0.30 + sunUp * 0.85;
-  hemi.color.setHSL(0.58, 0.42, clamp(0.42 + sunUp * 0.30, 0.24, 0.72));
-  hemi.groundColor.setHSL(0.10, 0.30, clamp(0.16 + sunUp * 0.16, 0.10, 0.34));
+  sun.intensity = sunUp * 2.55 + 0.06 + nightF * 0.48;
+  if (nightF > 0.55) sun.color.setHSL(0.60, 0.34, 0.72);        // cool moonlight
+  else sun.color.setHSL(0.075 + 0.02 * (1 - sunUp), 0.62 - sunUp * 0.34, clamp(0.52 + sy * 0.34, 0.46, 0.92));
+  hemi.intensity = (0.30 + sunUp * 0.85) * (1 - nightF) + 0.88 * nightF;
+  hemi.color.setHSL(0.58 + 0.03 * nightF, 0.42, clamp(0.42 + sunUp * 0.30, 0.30, 0.72));
+  hemi.groundColor.setHSL(0.10 + 0.52 * nightF, 0.30, clamp(0.16 + sunUp * 0.16, 0.14, 0.34));
   bounce.intensity = 0.10 + sunUp * 0.30;
+  // after dark the key light comes from the moon side, so the world still has shape
+  if (sy < 0.05) lightDir.set(-sunDir.x, Math.max(0.38, -sunDir.y), -sunDir.z).normalize();
+  else lightDir.copy(sunDir);
+  // keep the light rig valid in every mode (intro, menu and play)
+  const _lx = (typeof player !== 'undefined' && player.pos) ? player.pos.x : 0;
+  const _lz = (typeof player !== 'undefined' && player.pos) ? player.pos.z : 0;
+  placeSun(_lx, _lz);
   starMat.opacity = clamp(nightF - 0.25, 0, 1) * 0.9;
   // feed the sky shader
   const su = skyMat.uniforms;
@@ -544,7 +558,7 @@ function updateDayNight(dt) {
     wu.uShallow.value.setRGB(0.10 + 0.10 * (1 - nightF), 0.36 + 0.22 * (1 - nightF), 0.48 + 0.22 * (1 - nightF));
   }
   // exposure: bright filmic days, moodier nights
-  renderer.toneMappingExposure = 1.18 - nightF * 0.32;
+  renderer.toneMappingExposure = (1.18 + nightF * 0.08) * exposureBias;
   for (const m of buildingMats) m.emissiveIntensity = nightF * 1.7;
   for (const m of lampMats) m.color.setHSL(0.12, 1, 0.22 + nightF * 0.62);
   const clockEl = document.getElementById('clock');
@@ -595,7 +609,7 @@ function updateWeather(dt) {
     waterMat.uniforms.uChop.value = 1 + rainF * 1.9;
     waterMat.uniforms.uFogColor.value.copy(scene.fog.color);
   }
-  renderer.toneMappingExposure *= 1 - 0.18 * rainF;
+  renderer.toneMappingExposure *= 1 - 0.12 * rainF;
   // rain particles follow the camera
   rainPts.visible = rainF > 0.04;
   rainPts.material.opacity = rainF * 0.75;
@@ -1459,15 +1473,15 @@ function makeCar(type, color) {
   if (type === 'modern') { bw = 2.05; bh = 0.62; bl = 4.7; by = 0.55; cw = 1.6; ch = 0.46; cl = 2.0; cy = 1.05; cz = -0.35; }
   if (type === 'cyber') { bw = 2.15; bh = 0.8; bl = 4.9; by = 0.6; cw = 1.9; ch = 0.5; cl = 2.4; cy = 1.15; cz = -0.1; }
   const paint = new THREE.MeshStandardMaterial({
-    color: bodyCol, metalness: 0.92, roughness: type === 'cyber' ? 0.34 : 0.24, envMapIntensity: 1.35
+    color: bodyCol, metalness: 0.62, roughness: type === 'cyber' ? 0.38 : 0.3, envMapIntensity: 1.5
   });
   const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bl), paint);
   g.userData.paint = paint;
   body.position.y = by; body.castShadow = true; g.add(body);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cl),
     new THREE.MeshStandardMaterial({
-      color: type === 'cop' ? 0x14161c : 0x141c26,
-      metalness: 0.75, roughness: 0.07, envMapIntensity: 2.0
+      color: type === 'cop' ? 0x1a1d24 : 0x1b2431,
+      metalness: 0.5, roughness: 0.12, envMapIntensity: 2.0
     }));
   cab.position.set(0, cy, cz); cab.castShadow = true; g.add(cab);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -2037,6 +2051,12 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH') { if (player.inCar) sfxHorn(); }
   if (e.code === 'KeyM') cycleRadio();
   if (e.code === 'KeyK') { cycleQuality(); return; }
+  if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
+    exposureBias = clamp(exposureBias + (e.code === 'BracketRight' ? 0.1 : -0.1), 0.5, 2.2);
+    try { localStorage.setItem('palmcity_exp', String(exposureBias)); } catch (er) {}
+    toast('Brightness ' + Math.round(exposureBias * 100) + '%');
+    return;
+  }
   if (e.code === 'KeyV') { renderer.shadowMap.enabled = !renderer.shadowMap.enabled; renderer.shadowMap.needsUpdate = true; toast('Shadows ' + (renderer.shadowMap.enabled ? 'on' : 'off')); }
   if (e.code === 'KeyR') {
     if (player.busted) respawn('busted');
@@ -3553,11 +3573,7 @@ function updateCamera(dt) {
     camera.position.z += rand(-1, 1) * shake;
   }
   camera.lookAt(basePos.x + fx * 5, baseY + 1.6, basePos.z + fz * 5);
-  sun.position.set(
-    basePos.x + sunDir.x * 190,
-    Math.max(0.16, sunDir.y) * 210,
-    basePos.z + sunDir.z * 190);
-  sun.target.position.set(basePos.x, 0, basePos.z);
+  placeSun(basePos.x, basePos.z);
   moonBall.position.set(basePos.x - sunDir.x * 620, Math.max(-40, -sunDir.y * 520) + 60, basePos.z - sunDir.z * 620);
   skyDome.position.copy(camera.position);
   // speed-sensitive field of view
@@ -4064,7 +4080,40 @@ function resizeFX() {
   bloomA.setSize(bw, bh); bloomB.setSize(bw, bh);
   blurMat.uniforms.texel.value.set(1 / bw, 1 / bh);
 }
-function postOn() { return fxOK && Q.bloom; }
+let fxForceOff = false;
+function postOn() { return fxOK && Q.bloom && !fxForceOff; }
+// If the frame comes back essentially black, step the pipeline down until something shows.
+let blackChecks = 0, blackHits = 0, healStage = 0, blackFrame = 0;
+function blackGuard() {
+  if (healStage > 2 || blackChecks > 10) return;
+  blackFrame++;
+  if (blackFrame % 20 !== 0) return;
+  blackChecks++;
+  try {
+    const gl = renderer.getContext();
+    if (!gl || !gl.readPixels) return;
+    const sz = bufSize(), buf = new Uint8Array(4);
+    let maxv = 0;
+    const pts = [[0.5, 0.78], [0.3, 0.5], [0.72, 0.35]];
+    for (const p of pts) {
+      gl.readPixels(Math.floor(sz.w * p[0]), Math.floor(sz.h * p[1]), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      maxv = Math.max(maxv, buf[0], buf[1], buf[2]);
+    }
+    if (maxv < 8) {
+      blackHits++;
+      if (blackHits >= 2) {
+        blackHits = 0; healStage++;
+        if (healStage === 1) { fxForceOff = true; toast('Screen looked black — post-processing off'); }
+        else if (healStage === 2) { scene.environment = null; pmrem = null; toast('Screen looked black — reflections off'); }
+        else {
+          if (THREE.NoToneMapping !== undefined) renderer.toneMapping = THREE.NoToneMapping;
+          if (THREE.LinearEncoding !== undefined) renderer.outputEncoding = THREE.LinearEncoding;
+          toast('Screen looked black — reverted colour pipeline');
+        }
+      }
+    } else { blackHits = 0; }
+  } catch (e) { healStage = 3; }
+}
 function drawQuad(mat, target) {
   fsQuad.material = mat;
   renderer.setRenderTarget(target || null);
@@ -4075,6 +4124,7 @@ function renderFrame(dt) {
   if (!postOn()) {
     if (renderer.setRenderTarget) renderer.setRenderTarget(null);
     renderer.render(scene, camera);
+    blackGuard();
     return;
   }
   renderer.setRenderTarget(sceneRT);
@@ -4094,6 +4144,7 @@ function renderFrame(dt) {
   compMat.uniforms.bloomStrength.value = 0.45 + nightF * 0.55 + rainF * 0.15;
   compMat.uniforms.grainAmt.value = 0.022 + nightF * 0.03;
   drawQuad(compMat, null);
+  blackGuard();
 }
 
 // ---- quality control + adaptive performance guard ----
@@ -4137,6 +4188,7 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (!started) {
     updateDayNight(dt * 0.4);
+    updateEnv(dt);
     if (phase === 'cine') updateCine(dt); else menuCam(dt);
     renderFrame(dt); return;
   }
@@ -4182,7 +4234,7 @@ initEnv();
 applySaveExtras();
 updateStars(); updateMoneyHUD(); updateHealthHUD(); updateAmmoHUD(); updateFinanceHUD(); updateTicker();
 $('controls').innerHTML = '<b>WASD</b> move/drive · <b>E</b> vehicle · <b>Shift</b> sprint · <b>Space</b> brake/climb · <b>F/G</b> fight/shoot<br>' +
-  '<b>Tab</b> map · <b>T</b> trade · <b>J</b> hack · <b>B</b> buy/refuel · <b>C</b> self-drive · <b>M</b> radio · <b>K</b> graphics · <b>P</b> pause';
+  '<b>Tab</b> map · <b>T</b> trade · <b>J</b> hack · <b>B</b> buy/refuel · <b>C</b> self-drive · <b>M</b> radio · <b>K</b> graphics · <b>[ ]</b> brightness · <b>P</b> pause';
 wireButtons();
 startCine();
 loop();
@@ -4245,6 +4297,8 @@ window.PALM = {
   renderer, scene, camera, asphaltMat, sun, hemi,
   spawnPlane, spawnBoat, addParkedCar, spawnTraffic,
   get envReady() { return !!envRT; }, surfaceMaps, applySurface, TEX_ASPHALT, TEX_GRASS, perfGuard,
+  get exposureBias() { return exposureBias; }, set exposureBias(v) { exposureBias = v; },
+  get healStage() { return healStage; }, blackGuard, lightDir, placeSun,
   keys
 };
 
